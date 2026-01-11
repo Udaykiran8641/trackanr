@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ANR Quality Hub | Google Sheets Sync</title>
+    <style>
+        :root { 
+            --navy: #0f172a; --blue: #2563eb; --emerald: #10b981; 
+            --rose: #f43f5e; --amber: #f59e0b; --slate: #f8fafc;
+            --border: #e2e8f0; --text-main: #1e293b;
+        }
+        body { font-family: 'Inter', system-ui, sans-serif; background-color: #f1f5f9; color: var(--text-main); margin: 0; padding: 15px; }
+        .container { max-width: 1600px; margin: auto; }
+        header { background: var(--navy); color: white; padding: 12px 20px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
+        
+        .card { background: white; padding: 20px; border-radius: 8px; border: 1px solid var(--border); box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 15px; }
+        .analytics-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
+        .step-box { background: var(--slate); padding: 12px; border-radius: 8px; text-align: center; border-bottom: 4px solid #dee2e6; }
+        .step-box.active { border-bottom-color: var(--blue); background: #eff6ff; }
+        .step-box h5 { margin: 0; font-size: 10px; color: #64748b; text-transform: uppercase; }
+        .step-box p { margin: 5px 0 0; font-size: 24px; font-weight: 800; color: var(--navy); }
+
+        .workspace { display: grid; grid-template-columns: 380px 1fr; gap: 15px; }
+        .radio-group { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+        .radio-item { flex: 1; min-width: 80px; }
+        .radio-item input { display: none; }
+        .radio-item label { 
+            display: block; background: var(--slate); padding: 8px; border-radius: 6px; 
+            text-align: center; border: 1px solid var(--border); cursor: pointer; 
+            font-size: 11px; font-weight: 600; transition: 0.2s;
+        }
+        .radio-item input:checked + label { background: var(--blue); color: white; border-color: var(--blue); }
+
+        input[type="text"], select, button { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; box-sizing: border-box; }
+        .btn-log { background: var(--navy); color: white; border: none; font-weight: 700; cursor: pointer; padding: 14px; margin-top: 10px; }
+        .btn-log:disabled { opacity: 0.5; cursor: not-allowed; }
+        
+        .admin-box { background: #fff1f2; border: 1px dashed var(--rose); padding: 8px; border-radius: 6px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: var(--rose); font-weight: bold; }
+        .status-badge { padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; background: #f1f5f9; color: #475569; border: 1px solid var(--border); }
+        
+        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        th { background: #f8fafc; padding: 10px; text-align: left; border-bottom: 2px solid var(--border); position: sticky; top: 0; z-index: 10; color: #64748b; text-transform: uppercase; }
+        td { padding: 10px; border-bottom: 1px solid var(--slate); }
+
+        #feedback { display: none; padding: 10px; border-radius: 6px; text-align: center; font-weight: bold; font-size: 12px; margin-bottom: 10px; }
+        .loading-spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid #fff; border-top: 2px solid transparent; border-radius: 50%; animation: spin 1s linear infinite; margin-right: 8px; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h2 style="margin:0; font-size: 18px;">ANR QUALITY HUB | CLOUD TRACEABILITY</h2>
+        <div style="display: flex; gap: 10px;">
+            <button class="btn-log" style="width:auto; padding:6px 15px; background:var(--blue); margin:0;" onclick="refreshData()">🔄 Sync Data</button>
+            <button class="btn-log" style="width:auto; padding:6px 15px; background:var(--emerald); margin:0;" onclick="downloadCSV()">Export CSV</button>
+        </div>
+    </header>
+
+    <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <h3 style="margin:0; font-size: 13px; color: var(--navy);">CUMULATIVE BATCH PIPELINE</h3>
+            <select id="batchFilter" onchange="updateUI()" style="width:220px; margin:0; padding:5px;">
+                <option value="ALL">All Batches</option>
+            </select>
+        </div>
+        <div class="analytics-row" id="dashRow"></div>
+    </div>
+
+    <div class="workspace">
+        <div class="card">
+            <div class="admin-box">
+                <span>🛠 ADMIN OVERRIDE</span>
+                <input type="checkbox" id="editMode" onchange="updateUI()" style="cursor:pointer;">
+            </div>
+            <div id="feedback"></div>
+
+            <label style="font-size:11px; font-weight:700;">BATCH NAME</label>
+            <input type="text" id="batchInput" placeholder="Batch ID..." list="batchData" style="margin-bottom: 12px;">
+            <datalist id="batchData"></datalist>
+
+            <label style="font-size:11px; font-weight:700;">SERIAL NUMBER</label>
+            <input type="text" id="snInput" placeholder="Scan Head Gear SN..." autofocus style="margin-bottom: 12px;">
+
+            <label style="font-size:11px; font-weight:700;">HEAD GEAR SIZE</label>
+            <div class="radio-group">
+                <div class="radio-item"><input type="radio" name="size" id="s2mt" value="2MT" checked><label for="s2mt">2MT</label></div>
+                <div class="radio-item"><input type="radio" name="size" id="s3mt" value="3MT"><label for="s3mt">3MT</label></div>
+                <div class="radio-item"><input type="radio" name="size" id="s4mt" value="4MT"><label for="s4mt">4MT</label></div>
+                <div class="radio-item"><input type="radio" name="size" id="s4qrm" value="4MT QRM"><label for="s4qrm">4MT QRM</label></div>
+            </div>
+
+            <label style="font-size:11px; font-weight:700;">BOOT SIZE</label>
+            <div class="radio-group">
+                <div class="radio-item"><input type="radio" name="boot" id="b35" value="35mm" checked><label for="b35">35mm Boot</label></div>
+                <div class="radio-item"><input type="radio" name="boot" id="b68" value="68mm"><label for="b68">68mm Boot</label></div>
+            </div>
+
+            <label style="font-size:11px; font-weight:700;">PROCESS STAGE</label>
+            <select id="stageSelect" style="margin-bottom: 12px;">
+                <option value="0">01. Receiving</option>
+                <option value="1">02. Pre-Thermal Group A Test</option>
+                <option value="2">03. 24h Thermal Cycling Test</option>
+                <option value="3">04. Post-Thermal Group A Test</option>
+                <option value="4">05. ATP Test</option>
+                <option value="5">06. Engineering Offer</option>
+            </select>
+
+            <button class="btn-log" id="submitBtn" onclick="processUnit()">LOG TRANSACTION</button>
+        </div>
+
+        <div class="card" style="display:flex; flex-direction:column; padding:0;">
+            <div style="padding:15px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+                <h4 style="margin:0; font-size:13px;">ANR LOG (LIVE FROM GOOGLE SHEETS)</h4>
+                <input type="text" id="searchBar" onkeyup="filterTable()" placeholder="Quick Search..." style="width:180px; margin:0; padding:6px;">
+            </div>
+            <div style="overflow-y:auto; max-height:550px;">
+                <table id="logTable">
+                    <thead>
+                        <tr>
+                            <th>Batch</th>
+                            <th>Serial No</th>
+                            <th>Gear Size</th>
+                            <th>Boot Size</th>
+                            <th>Stage</th>
+                            <th>Status</th>
+                            <th id="adminHeader" style="display:none;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="logBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- 1. CONFIGURATION ---
+    const WEB_APP_URL = "https://script.google.com/macros/s/AKfycby73jxlhxE8mxsQXees34VUn7V91NZPayUy_KmSG3e44AlkateGNs0aqCuSz-OVPLzV/exec"; 
+    const STAGES = ["Receiving", "Pre-Thermal Grp A", "24h Thermal Cycling", "Post-Thermal Grp A", "ATP Test", "Engineering Offer"];
+    
+    let db = {}; // Local state
+
+    window.onload = refreshData;
+
+    // --- 2. CLOUD: FETCH DATA ---
+    async function refreshData() {
+        showMsg("Syncing with ANR Log...", "success");
+        try {
+            const response = await fetch(WEB_APP_URL);
+            const data = await response.json();
+            
+            // Rebuild the database from rows
+            let tempDb = {};
+            data.forEach(row => {
+                const key = row[0]; // Key (Column A)
+                tempDb[key] = {
+                    batch: row[1],    // Batch (Column B)
+                    sn: row[2],       // Serial No (Column C)
+                    gearSize: row[3], // Gear Size (Column D)
+                    boot: row[4],     // Boot Size (Column E)
+                    stage: row[5],    // Stage (Column F)
+                    status: row[6],   // Status (Column G)
+                    time: row[7]      // Time (Column H)
+                };
+            });
+            db = tempDb;
+            updateUI();
+        } catch (e) {
+            console.error(e);
+            showMsg("Sync Failed. Check Deployment URL & Permissions.", "error");
+        }
+    }
+
+    // --- 3. CLOUD: SAVE DATA ---
+    async function processUnit() {
+        const batch = document.getElementById('batchInput').value.trim().toUpperCase();
+        const sn = document.getElementById('snInput').value.trim().toUpperCase();
+        const gearSize = document.querySelector('input[name="size"]:checked').value;
+        const boot = document.querySelector('input[name="boot"]:checked').value;
+        const stageIdx = parseInt(document.getElementById('stageSelect').value);
+        const isAdmin = document.getElementById('editMode').checked;
+
+        if(!batch || !sn) return showMsg("Batch and SN Required", "error");
+
+        const unitKey = `${sn}_${gearSize}_${boot}`;
+        const current = db[unitKey];
+        const lastIdx = current ? STAGES.indexOf(current.stage) : -1;
+
+        // Stage Logic Validation
+        if (!isAdmin) {
+            if (lastIdx === -1 && stageIdx !== 0) return showMsg("Must start at Receiving", "error");
+            if (lastIdx !== -1 && stageIdx <= lastIdx) return showMsg(`Stage already logged: ${current.stage}`, "error");
+            if (lastIdx !== -1 && stageIdx !== lastIdx + 1) return showMsg(`Out of sequence. Next: ${STAGES[lastIdx+1]}`, "error");
+        }
+
+        const payload = {
+            key: unitKey,
+            batch, sn, gearSize, boot,
+            stage: STAGES[stageIdx],
+            status: stageIdx === 5 ? "✅ Ready" : "⏳ In-Process",
+            time: new Date().toLocaleString()
+        };
+
+        const btn = document.getElementById('submitBtn');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="loading-spinner"></span> UPLOADING...';
+
+        try {
+            await fetch(WEB_APP_URL, {
+                method: 'POST',
+                mode: 'no-cors', 
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: "LOG", payload: payload })
+            });
+
+            showMsg("Saved to Cloud", "success");
+            document.getElementById('snInput').value = "";
+            document.getElementById('snInput').focus();
+            
+            // Brief delay to allow Google Sheets to process
+            setTimeout(refreshData, 1200);
+        } catch (e) {
+            showMsg("Upload Error", "error");
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = 'LOG TRANSACTION';
+        }
+    }
+
+    // --- 4. CLOUD: DELETE DATA ---
+    async function delUnit(key) { 
+        if(confirm("Permanently delete this record from Google Sheets?")) { 
+            showMsg("Deleting...", "error");
+            try {
+                await fetch(WEB_APP_URL, {
+                    method: 'POST',
+                    mode: 'no-cors',
+                    body: JSON.stringify({ action: "DELETE", key: key })
+                });
+                setTimeout(refreshData, 1000);
+            } catch (e) {
+                showMsg("Delete Failed", "error");
+            }
+        } 
+    }
+
+    // --- 5. UI: RENDER TABLES & DASHBOARD ---
+    function updateUI() {
+        const filter = document.getElementById('batchFilter').value;
+        const logBody = document.getElementById('logBody');
+        const dashRow = document.getElementById('dashRow');
+        const batchData = document.getElementById('batchData');
+        const filterSelect = document.getElementById('batchFilter');
+        const isAdmin = document.getElementById('editMode').checked;
+
+        logBody.innerHTML = ""; dashRow.innerHTML = "";
+        let sCounts = new Array(6).fill(0);
+        let batches = new Set();
+        const units = Object.values(db).reverse();
+
+        document.getElementById('adminHeader').style.display = isAdmin ? 'table-cell' : 'none';
+
+        units.forEach(u => {
+            batches.add(u.batch);
+            if(filter === "ALL" || u.batch === filter) {
+                const sIdx = STAGES.indexOf(u.stage);
+                if(sIdx !== -1) sCounts[sIdx]++;
+                
+                logBody.innerHTML += `<tr>
+                    <td><b>${u.batch}</b></td>
+                    <td>${u.sn}</td>
+                    <td><span class="status-badge">${u.gearSize}</span></td>
+                    <td><span class="status-badge" style="background:#eef2ff; color:#3730a3;">${u.boot}</span></td>
+                    <td style="color:var(--blue); font-weight:700">${u.stage}</td>
+                    <td><small>${u.status}</small></td>
+                    ${isAdmin ? `<td><button onclick="delUnit('${u.sn}_${u.gearSize}_${u.boot}')" style="background:var(--rose); color:white; border:none; padding:4px 8px; border-radius:4px; cursor:pointer;">Delete</button></td>` : ''}
+                </tr>`;
+            }
+        });
+
+        STAGES.forEach((s, i) => {
+            dashRow.innerHTML += `<div class="step-box ${sCounts[i]>0?'active':''}"><h5>Step ${i+1}</h5><p>${sCounts[i]}</p><div style="font-size:8px; font-weight:700;">${s}</div></div>`;
+        });
+
+        // Dropdown Logic
+        const cur = filterSelect.value;
+        filterSelect.innerHTML = '<option value="ALL">All Batches</option>';
+        batchData.innerHTML = "";
+        Array.from(batches).sort().forEach(b => {
+            filterSelect.innerHTML += `<option value="${b}">${b}</option>`;
+            batchData.innerHTML += `<option value="${b}">`;
+        });
+        filterSelect.value = cur;
+    }
+
+    // --- 6. UTILITIES ---
+    function showMsg(m, t) { 
+        const f = document.getElementById('feedback'); 
+        f.innerText = m; 
+        f.style.background = t === "success" ? "#dcfce7" : "#fee2e2"; 
+        f.style.color = t === "success" ? "#166534" : "#b91c1c"; 
+        f.style.display = "block"; 
+        setTimeout(() => f.style.display = "none", 4000); 
+    }
+
+    function filterTable() { 
+        const q = document.getElementById('searchBar').value.toUpperCase(); 
+        const rows = document.getElementById('logBody').getElementsByTagName('tr'); 
+        for (let r of rows) r.style.display = r.innerText.toUpperCase().includes(q) ? "" : "none"; 
+    }
+
+    function downloadCSV() { 
+        let csv = "Batch,Serial No,Gear Size,Boot Size,Stage,Status,Time\n"; 
+        Object.values(db).forEach(u => csv += `"${u.batch}","${u.sn}","${u.gearSize}","${u.boot}","${u.stage}","${u.status}","${u.time}"\n`); 
+        const b = new Blob([csv], { type: 'text/csv' }); 
+        const a = document.createElement('a'); 
+        a.href = URL.createObjectURL(b); 
+        a.download = `ANR_Traceability_Export.csv`; 
+        a.click(); 
+    }
+</script>
+</body>
+</html>
