@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ANR Quality Hub | Google Sheets Sync</title>
+    <title>ANR Quality Hub | Instant Sync</title>
     <style>
         :root { 
             --navy: #0f172a; --blue: #2563eb; --emerald: #10b981; 
@@ -16,7 +16,7 @@
         
         .card { background: white; padding: 20px; border-radius: 8px; border: 1px solid var(--border); box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 15px; }
         .analytics-row { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
-        .step-box { background: var(--slate); padding: 12px; border-radius: 8px; text-align: center; border-bottom: 4px solid #dee2e6; }
+        .step-box { background: var(--slate); padding: 12px; border-radius: 8px; text-align: center; border-bottom: 4px solid #dee2e6; transition: 0.3s; }
         .step-box.active { border-bottom-color: var(--blue); background: #eff6ff; }
         .step-box h5 { margin: 0; font-size: 10px; color: #64748b; text-transform: uppercase; }
         .step-box p { margin: 5px 0 0; font-size: 24px; font-weight: 800; color: var(--navy); }
@@ -33,8 +33,8 @@
         .radio-item input:checked + label { background: var(--blue); color: white; border-color: var(--blue); }
 
         input[type="text"], select, button { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; box-sizing: border-box; }
-        .btn-log { background: var(--navy); color: white; border: none; font-weight: 700; cursor: pointer; padding: 14px; margin-top: 10px; }
-        .btn-log:disabled { opacity: 0.5; cursor: not-allowed; }
+        .btn-log { background: var(--navy); color: white; border: none; font-weight: 700; cursor: pointer; padding: 14px; margin-top: 10px; transition: 0.2s; }
+        .btn-log:active { transform: scale(0.98); }
         
         .admin-box { background: #fff1f2; border: 1px dashed var(--rose); padding: 8px; border-radius: 6px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: var(--rose); font-weight: bold; }
         .status-badge { padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; background: #f1f5f9; color: #475569; border: 1px solid var(--border); }
@@ -44,17 +44,19 @@
         td { padding: 10px; border-bottom: 1px solid var(--slate); }
 
         #feedback { display: none; padding: 10px; border-radius: 6px; text-align: center; font-weight: bold; font-size: 12px; margin-bottom: 10px; }
-        .loading-spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid #fff; border-top: 2px solid transparent; border-radius: 50%; animation: spin 1s linear infinite; margin-right: 8px; }
-        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .sync-indicator { font-size: 11px; color: #94a3b8; font-weight: normal; }
     </style>
 </head>
 <body>
 
 <div class="container">
     <header>
-        <h2 style="margin:0; font-size: 18px;">ANR QUALITY HUB | CLOUD TRACEABILITY</h2>
+        <div>
+            <h2 style="margin:0; font-size: 18px;">ANR QUALITY HUB</h2>
+            <span class="sync-indicator" id="syncStatus">Ready</span>
+        </div>
         <div style="display: flex; gap: 10px;">
-            <button class="btn-log" style="width:auto; padding:6px 15px; background:var(--blue); margin:0;" onclick="refreshData()">🔄 Sync Data</button>
+            <button class="btn-log" style="width:auto; padding:6px 15px; background:var(--blue); margin:0;" onclick="refreshData()">🔄 Refresh Cloud</button>
             <button class="btn-log" style="width:auto; padding:6px 15px; background:var(--emerald); margin:0;" onclick="downloadCSV()">Export CSV</button>
         </div>
     </header>
@@ -113,7 +115,7 @@
 
         <div class="card" style="display:flex; flex-direction:column; padding:0;">
             <div style="padding:15px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
-                <h4 style="margin:0; font-size:13px;">ANR LOG (LIVE FROM GOOGLE SHEETS)</h4>
+                <h4 style="margin:0; font-size:13px;">LIVE TRACKING LOG</h4>
                 <input type="text" id="searchBar" onkeyup="filterTable()" placeholder="Quick Search..." style="width:180px; margin:0; padding:6px;">
             </div>
             <div style="overflow-y:auto; max-height:550px;">
@@ -122,8 +124,8 @@
                         <tr>
                             <th>Batch</th>
                             <th>Serial No</th>
-                            <th>Gear Size</th>
-                            <th>Boot Size</th>
+                            <th>Gear</th>
+                            <th>Boot</th>
                             <th>Stage</th>
                             <th>Status</th>
                             <th id="adminHeader" style="display:none;">Action</th>
@@ -137,44 +139,39 @@
 </div>
 
 <script>
-    // --- 1. CONFIGURATION ---
+    // --- CONFIGURATION ---
     const WEB_APP_URL = "https://script.google.com/macros/s/AKfycby73jxlhxE8mxsQXees34VUn7V91NZPayUy_KmSG3e44AlkateGNs0aqCuSz-OVPLzV/exec"; 
     const STAGES = ["Receiving", "Pre-Thermal Grp A", "24h Thermal Cycling", "Post-Thermal Grp A", "ATP Test", "Engineering Offer"];
     
-    let db = {}; // Local state
+    let db = {}; 
 
     window.onload = refreshData;
 
-    // --- 2. CLOUD: FETCH DATA ---
+    // --- 1. FETCH DATA (Background Refresh) ---
     async function refreshData() {
-        showMsg("Syncing with ANR Log...", "success");
+        setSyncStatus("Syncing...");
         try {
             const response = await fetch(WEB_APP_URL);
             const data = await response.json();
             
-            // Rebuild the database from rows
             let tempDb = {};
             data.forEach(row => {
-                const key = row[0]; // Key (Column A)
+                const key = row[0]; 
                 tempDb[key] = {
-                    batch: row[1],    // Batch (Column B)
-                    sn: row[2],       // Serial No (Column C)
-                    gearSize: row[3], // Gear Size (Column D)
-                    boot: row[4],     // Boot Size (Column E)
-                    stage: row[5],    // Stage (Column F)
-                    status: row[6],   // Status (Column G)
-                    time: row[7]      // Time (Column H)
+                    batch: row[1], sn: row[2], gearSize: row[3], boot: row[4], 
+                    stage: row[5], status: row[6], time: row[7]
                 };
             });
             db = tempDb;
             updateUI();
+            setSyncStatus("Cloud Connected");
         } catch (e) {
-            console.error(e);
-            showMsg("Sync Failed. Check Deployment URL & Permissions.", "error");
+            setSyncStatus("Offline Mode");
+            showMsg("Cloud Sync Failed", "error");
         }
     }
 
-    // --- 3. CLOUD: SAVE DATA ---
+    // --- 2. INSTANT LOGGING (Optimistic UI) ---
     async function processUnit() {
         const batch = document.getElementById('batchInput').value.trim().toUpperCase();
         const sn = document.getElementById('snInput').value.trim().toUpperCase();
@@ -189,13 +186,14 @@
         const current = db[unitKey];
         const lastIdx = current ? STAGES.indexOf(current.stage) : -1;
 
-        // Stage Logic Validation
+        // Validation
         if (!isAdmin) {
             if (lastIdx === -1 && stageIdx !== 0) return showMsg("Must start at Receiving", "error");
-            if (lastIdx !== -1 && stageIdx <= lastIdx) return showMsg(`Stage already logged: ${current.stage}`, "error");
-            if (lastIdx !== -1 && stageIdx !== lastIdx + 1) return showMsg(`Out of sequence. Next: ${STAGES[lastIdx+1]}`, "error");
+            if (lastIdx !== -1 && stageIdx <= lastIdx) return showMsg(`Already logged: ${current.stage}`, "error");
+            if (lastIdx !== -1 && stageIdx !== lastIdx + 1) return showMsg(`Next stage: ${STAGES[lastIdx+1]}`, "error");
         }
 
+        // CREATE PAYLOAD
         const payload = {
             key: unitKey,
             batch, sn, gearSize, boot,
@@ -204,50 +202,47 @@
             time: new Date().toLocaleString()
         };
 
-        const btn = document.getElementById('submitBtn');
-        btn.disabled = true;
-        btn.innerHTML = '<span class="loading-spinner"></span> UPLOADING...';
+        // --- THE MAGIC: Update locally FIRST ---
+        db[unitKey] = payload; 
+        updateUI(); // Refresh table instantly
+        
+        // Clear inputs immediately
+        document.getElementById('snInput').value = "";
+        document.getElementById('snInput').focus();
+        setSyncStatus("Uploading...");
 
+        // --- Background Cloud Sync ---
         try {
-            await fetch(WEB_APP_URL, {
+            fetch(WEB_APP_URL, {
                 method: 'POST',
                 mode: 'no-cors', 
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ action: "LOG", payload: payload })
-            });
-
-            showMsg("Saved to Cloud", "success");
-            document.getElementById('snInput').value = "";
-            document.getElementById('snInput').focus();
-            
-            // Brief delay to allow Google Sheets to process
-            setTimeout(refreshData, 1200);
+            }).then(() => setSyncStatus("Cloud Saved"));
         } catch (e) {
-            showMsg("Upload Error", "error");
-        } finally {
-            btn.disabled = false;
-            btn.innerHTML = 'LOG TRANSACTION';
+            setSyncStatus("Local Only (Save Error)");
         }
     }
 
-    // --- 4. CLOUD: DELETE DATA ---
+    // --- 3. INSTANT DELETE ---
     async function delUnit(key) { 
-        if(confirm("Permanently delete this record from Google Sheets?")) { 
-            showMsg("Deleting...", "error");
+        if(confirm("Delete record?")) { 
+            delete db[key];
+            updateUI();
+            setSyncStatus("Deleting...");
             try {
-                await fetch(WEB_APP_URL, {
+                fetch(WEB_APP_URL, {
                     method: 'POST',
                     mode: 'no-cors',
                     body: JSON.stringify({ action: "DELETE", key: key })
-                });
-                setTimeout(refreshData, 1000);
+                }).then(() => setSyncStatus("Cloud Deleted"));
             } catch (e) {
-                showMsg("Delete Failed", "error");
+                setSyncStatus("Delete Error");
             }
         } 
     }
 
-    // --- 5. UI: RENDER TABLES & DASHBOARD ---
+    // --- 4. RENDER UI ---
     function updateUI() {
         const filter = document.getElementById('batchFilter').value;
         const logBody = document.getElementById('logBody');
@@ -259,7 +254,7 @@
         logBody.innerHTML = ""; dashRow.innerHTML = "";
         let sCounts = new Array(6).fill(0);
         let batches = new Set();
-        const units = Object.values(db).reverse();
+        const units = Object.values(db).sort((a,b) => new Date(b.time) - new Date(a.time));
 
         document.getElementById('adminHeader').style.display = isAdmin ? 'table-cell' : 'none';
 
@@ -285,7 +280,6 @@
             dashRow.innerHTML += `<div class="step-box ${sCounts[i]>0?'active':''}"><h5>Step ${i+1}</h5><p>${sCounts[i]}</p><div style="font-size:8px; font-weight:700;">${s}</div></div>`;
         });
 
-        // Dropdown Logic
         const cur = filterSelect.value;
         filterSelect.innerHTML = '<option value="ALL">All Batches</option>';
         batchData.innerHTML = "";
@@ -296,14 +290,18 @@
         filterSelect.value = cur;
     }
 
-    // --- 6. UTILITIES ---
+    // --- UTILITIES ---
     function showMsg(m, t) { 
         const f = document.getElementById('feedback'); 
         f.innerText = m; 
         f.style.background = t === "success" ? "#dcfce7" : "#fee2e2"; 
         f.style.color = t === "success" ? "#166534" : "#b91c1c"; 
         f.style.display = "block"; 
-        setTimeout(() => f.style.display = "none", 4000); 
+        setTimeout(() => f.style.display = "none", 3000); 
+    }
+
+    function setSyncStatus(txt) {
+        document.getElementById('syncStatus').innerText = " • " + txt;
     }
 
     function filterTable() { 
